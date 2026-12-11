@@ -1,6 +1,8 @@
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import axios from "axios";
+
 import {
   FileText,
   CalendarClock,
@@ -16,14 +18,54 @@ import PublishPostForm from "../components/post/PostForm";
 import PostCard from "../components/dashboard/PostCard";
 import DashboardHeader from "../components/dashboard/DashboardHeader";
 
-import { dummyPosts } from "../data/dummyposts";
+interface Post {
+  id: number;
+  content: string;
+  status: "SCHEDULED" | "PUBLISHED" | "PROCESSING" | "FAILED";
+  scheduled_at: string;
+  linkedin_post_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 const Dashboard = () => {
   const navigate = useNavigate();
+
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [activeTab, setActiveTab] = useState<TabType>("all");
   const [search, setSearch] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showPostForm, setShowPostForm] = useState(false);
+
+  // Fetch posts directly from backend
+  const fetchPosts = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await axios.get(
+        "http://localhost:5000/api/posts"
+      );
+
+      if (response.data.success) {
+        setPosts(response.data.data);
+      } else {
+        setError(response.data.message || "Unable to fetch posts");
+      }
+    } catch (err) {
+      console.error("Fetch posts error:", err);
+      setError("Failed to fetch posts. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPosts();
+  }, []);
 
   const handleLogout = () => {
     navigate("/");
@@ -33,10 +75,12 @@ const Dashboard = () => {
     setShowPostForm(true);
   };
 
+  // Filter backend posts
   const filteredPosts = useMemo(() => {
-    return dummyPosts.filter((post) => {
+    return posts.filter((post) => {
       const matchesTab =
-        activeTab === "all" || post.status === activeTab;
+        activeTab === "all" ||
+        post.status.toLowerCase() === activeTab;
 
       const matchesSearch = post.content
         .toLowerCase()
@@ -44,40 +88,41 @@ const Dashboard = () => {
 
       return matchesTab && matchesSearch;
     });
-  }, [activeTab, search]);
+  }, [posts, activeTab, search]);
 
+  // Dynamic dashboard statistics
   const stats = [
     {
       label: "Total Posts",
-      count: dummyPosts.length,
+      count: posts.length,
       icon: FileText,
       color: "text-blue-600",
       bg: "bg-blue-50",
     },
     {
       label: "Scheduled",
-      count: dummyPosts.filter(p => p.status === "scheduled").length,
+      count: posts.filter((p) => p.status === "SCHEDULED").length,
       icon: CalendarClock,
       color: "text-indigo-600",
       bg: "bg-indigo-50",
     },
     {
       label: "Processing",
-      count: dummyPosts.filter(p => p.status === "processing").length,
+      count: posts.filter((p) => p.status === "PROCESSING").length,
       icon: LoaderCircle,
       color: "text-amber-600",
       bg: "bg-amber-50",
     },
     {
       label: "Published",
-      count: dummyPosts.filter(p => p.status === "published").length,
+      count: posts.filter((p) => p.status === "PUBLISHED").length,
       icon: CheckCircle2,
       color: "text-green-600",
       bg: "bg-green-50",
     },
     {
       label: "Failed",
-      count: dummyPosts.filter(p => p.status === "failed").length,
+      count: posts.filter((p) => p.status === "FAILED").length,
       icon: CircleX,
       color: "text-red-600",
       bg: "bg-red-50",
@@ -87,7 +132,7 @@ const Dashboard = () => {
   return (
     <div className="min-h-screen bg-[#F5F7FB]">
 
-      {/* Fixed Sidebar */}
+      {/* Sidebar */}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -107,7 +152,7 @@ const Dashboard = () => {
 
         <div className="p-5 sm:p-8">
 
-          {/* Stats */}
+          {/* Statistics */}
           <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
             {stats.map((stat) => {
               const Icon = stat.icon;
@@ -135,7 +180,7 @@ const Dashboard = () => {
             })}
           </div>
 
-          {/* Post List Header */}
+          {/* Posts Header */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-slate-800">
@@ -165,11 +210,35 @@ const Dashboard = () => {
             </div>
           </div>
 
-          {/* Posts Grid */}
-          {filteredPosts.length > 0 ? (
+          {/* Backend Posts */}
+          {loading ? (
+            <div className="flex min-h-[300px] items-center justify-center">
+              <LoaderCircle
+                className="animate-spin text-blue-600"
+                size={35}
+              />
+            </div>
+          ) : error ? (
+            <div className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl bg-white">
+              <p className="text-red-500">{error}</p>
+
+              <button
+                onClick={fetchPosts}
+                className="mt-4 rounded-lg bg-blue-600 px-5 py-2 text-white"
+              >
+                Retry
+              </button>
+            </div>
+          ) : filteredPosts.length > 0 ? (
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
               {filteredPosts.map((post) => (
-                <PostCard key={post.id} post={post} />
+                <PostCard
+                  key={post.id}
+                  post={{
+                    ...post,
+                    status: post.status.toLowerCase(),
+                  }}
+                />
               ))}
             </div>
           ) : (
@@ -213,19 +282,20 @@ const Dashboard = () => {
         >
           <div className="relative max-h-[95vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
 
-            {/* Close Button */}
             <button
               type="button"
               onClick={() => setShowPostForm(false)}
-              className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-red-50 hover:text-red-600 cursor-pointer"
+              className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-red-50 hover:text-red-600"
               aria-label="Close popup"
             >
               <X size={20} />
             </button>
 
-            {/* Post Form */}
             <PublishPostForm
-              onSuccess={() => setShowPostForm(false)}
+              onSuccess={() => {
+                setShowPostForm(false);
+                fetchPosts();
+              }}
               onCancel={() => setShowPostForm(false)}
             />
 
